@@ -14886,7 +14886,7 @@ function getTextNodes(sec){
   var nodes=[],w=document.createTreeWalker(sec,NodeFilter.SHOW_TEXT,null,false),n;
   while((n=w.nextNode())){
     var p=n.parentElement;
-    if(!p||p.closest('.quiz,.calc,svg,script,style'))continue;
+    if(!p||p.closest('.quiz,.calc,svg,script,style,.kf-banner,.gl-card'))continue;
     if(n.nodeValue&&n.nodeValue.length)nodes.push(n);
   }
   return nodes;
@@ -14899,7 +14899,43 @@ function unwrapHighlights(sec){
   });
   sec.normalize();
 }
+/*hlfix*/
+function hlReanchor(sec,item){
+  if(item.lost&&!item.retry)return item;
+  var nodes=getTextNodes(sec),raw='';
+  for(var i=0;i<nodes.length;i++)raw+=nodes[i].nodeValue;
+  var want=String(item.text||'').replace(/\s+/g,' ').trim();
+  if(!want)return item;
+  var cur=raw.slice(item.start,item.end).replace(/\s+/g,' ').trim();
+  if(cur===want){
+    var ch=false;
+    if(item.lost){delete item.lost;ch=true}
+    if(item.pre==null){item.pre=raw.slice(Math.max(0,item.start-24),item.start).replace(/\s+/g,' ');item.suf=raw.slice(item.end,item.end+24).replace(/\s+/g,' ');ch=true}
+    if(ch)saveHlMap();
+    return item;}
+  var norm='',map=[],prevSp=true;
+  for(var k=0;k<raw.length;k++){
+    var c=raw.charAt(k);
+    if(/\s/.test(c)){if(!prevSp){norm+=' ';map.push(k);prevSp=true}}
+    else{norm+=c;map.push(k);prevSp=false}
+  }
+  var best=-1,bd=1e12,bs=-1,from=0,at,pre=item.pre||'',suf=item.suf||'';
+  while((at=norm.indexOf(want,from))>=0){
+    var sc=0,a=at-1,b=pre.length-1;
+    while(a>=0&&b>=0&&norm.charAt(a)===pre.charAt(b)){sc++;a--;b--}
+    a=at+want.length;b=0;
+    while(a<norm.length&&b<suf.length&&norm.charAt(a)===suf.charAt(b)){sc++;a++;b++}
+    var d=Math.abs(map[at]-item.start);
+    if(sc>bs||(sc===bs&&d<bd)){bs=sc;bd=d;best=at}
+    from=at+1;
+  }
+  if(best<0){item.lost=true;return item;}
+  var s=map[best],e=map[best+want.length-1]+1;
+  item.start=s;item.end=e;delete item.lost;saveHlMap();
+  return item;
+}
 function applyHighlightItem(sec,item){
+  item=hlReanchor(sec,item);if(item.lost)return;
   var nodes=getTextNodes(sec),pos=0,targets=[];
   for(var i=0;i<nodes.length;i++){
     var n=nodes[i],len=n.nodeValue.length,ns=pos,ne=pos+len;
@@ -14965,6 +15001,30 @@ function updateHlPop(chId){
   tg.textContent=hidden?'👁️ แสดงไฮไลต์':'🙈 ซ่อนไฮไลต์';
   tg.onclick=function(){document.body.classList.toggle('hide-hl');updateHlPop(chId)};
   foot.appendChild(tg);
+  var ex=document.createElement('button');ex.type='button';ex.className='btn';ex.textContent='💾 สำรองไฮไลต์';
+  ex.title='ดาวน์โหลดไฮไลต์ + ความหมายที่จดเองทั้งหมดเป็นไฟล์ (กันหาย / ย้ายเครื่อง)';
+  ex.onclick=function(){
+    var o={v:1,ns_hl:hlMap,glossMine:(function(){try{return JSON.parse(localStorage.getItem('glossMine')||'{}')}catch(e){return {}}})()};
+    var b=new Blob([JSON.stringify(o)],{type:'application/json'}),a=document.createElement('a');
+    a.href=URL.createObjectURL(b);a.download='nervous-system-highlights.json';document.body.appendChild(a);a.click();
+    setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},500)};
+  var im=document.createElement('button');im.type='button';im.className='btn';im.textContent='📥 นำเข้า';
+  im.onclick=function(){
+    var inp=document.createElement('input');inp.type='file';inp.accept='application/json,.json';
+    inp.onchange=function(){var f=inp.files&&inp.files[0];if(!f)return;var r=new FileReader();
+      r.onload=function(){try{var o=JSON.parse(r.result),n=0;
+        if(o.ns_hl)Object.keys(o.ns_hl).forEach(function(ch){
+          var cur=hlMap[ch]||[];(o.ns_hl[ch]||[]).forEach(function(it){
+            if(!cur.some(function(x){return x.id===it.id||(x.start===it.start&&x.end===it.end)})){cur.push(it);n++}});
+          hlMap[ch]=cur});
+        saveHlMap();
+        if(o.glossMine){try{var m=JSON.parse(localStorage.getItem('glossMine')||'{}');Object.keys(o.glossMine).forEach(function(k){if(!m[k])m[k]=o.glossMine[k]});localStorage.setItem('glossMine',JSON.stringify(m))}catch(e){}}
+        hlRendered={};renderHighlights(chId,true);alert('นำเข้าไฮไลต์ใหม่ '+n+' รายการ')}
+        catch(e){alert('ไฟล์สำรองไม่ถูกต้อง')}};
+      r.readAsText(f)};
+    inp.click()};
+  foot.appendChild(ex);foot.appendChild(im);
+  try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
   if(list.length){
     var clr=document.createElement('button');clr.type='button';clr.className='btn';clr.style.color='#dc2626';
     clr.textContent='🗑️ ล้างบทนี้';
